@@ -5217,3 +5217,70 @@ html {
 .chip-input {
   -moz-appearance: textfield;
 }
+
+.chips-summary-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0.75rem 0.5rem;
+  border-radius: 0.875rem;
+  background: #1c1f2a;
+  border: 1px solid #2a2e3a;
+  color: #f5f5f5;
+}
+
+.chips-summary-bar .chips-summary-label {
+  color: #9ca3af;
+}
+
+.chips-summary-bar .chips-summary-value {
+  color: #f8fafc;
+}
+
+.chips-summary-bar .chips-summary-divider {
+  background: #3f4555;
+}
+
+.chips-summary-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0 0.35rem;
+}
+
+.chips-summary-label {
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.chips-summary-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  line-height: 1.2;
+}
+
+.chips-summary-divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.chips-summary-cell.has-extra .chips-summary-label,
+.chips-summary-cell.has-extra .chips-summary-value {
+  color: #eab308;
+}
+
+.chips-warn-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+}
