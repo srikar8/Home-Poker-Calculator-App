@@ -3,7 +3,7 @@ import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Avatar, AvatarFallback } from './ui/avatar';
 import { Input } from './ui/input';
-import { ArrowLeft, Plus, DollarSign, TrendingUp, Clock, User, ChevronDown, ChevronRight, Users, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, DollarSign, Clock, User, ChevronDown, ChevronRight, Users, Trash2, Save, Check, Loader2, CheckCheck, Pencil, Undo2 } from 'lucide-react';
 import { Game, Player, RebuyTransaction } from '../App';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import {
@@ -61,19 +61,52 @@ const getAvailablePastPlayers = (currentPlayers: Player[]): { id: string; name: 
   );
 };
 
+const CHIPS: { value: number; className: string }[] = [
+  { value: 100, className: 'chip-100' },
+  { value: 5, className: 'chip-5' },
+  { value: 50, className: 'chip-50' },
+  { value: 2, className: 'chip-2' },
+  { value: 10, className: 'chip-10' },
+  { value: 1, className: 'chip-1' },
+];
+
+const chipsFromAmount = (amount: number): Record<string, string> => {
+  const counts: Record<string, string> = {};
+  let remaining = Math.max(0, Math.floor(amount));
+  [...CHIPS]
+    .sort((a, b) => b.value - a.value)
+    .forEach(({ value }) => {
+      const count = Math.floor(remaining / value);
+      remaining -= count * value;
+      counts[value] = count > 0 ? count.toString() : '';
+    });
+  return counts;
+};
+
+const chipTotal = (counts: Record<string, string>) =>
+  CHIPS.reduce((sum, { value }) => sum + value * (parseInt(counts[value], 10) || 0), 0);
+
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
 interface GameInProgressProps {
   game: Game;
   onBack: () => void;
   onUpdateGame: (game: Game) => void;
   onEndGame: () => void;
   onSaveAndLeave: () => void;
+  onSave: () => Promise<boolean>;
 }
 
-export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAndLeave }: GameInProgressProps) {
+export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAndLeave, onSave }: GameInProgressProps) {
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
   const [rebuyAmount, setRebuyAmount] = useState(game.defaultRebuyAmount.toString());
   const [isRebuyDialogOpen, setIsRebuyDialogOpen] = useState(false);
-  const [isPlayersListOpen, setIsPlayersListOpen] = useState(false);
+  const [isActiveListOpen, setIsActiveListOpen] = useState(true);
+  const [isCashedOutListOpen, setIsCashedOutListOpen] = useState(true);
+  const [cashOutPlayer, setCashOutPlayer] = useState<Player | null>(null);
+  const [chipCounts, setChipCounts] = useState<Record<string, string>>({});
+  const [cashedOutActionPlayer, setCashedOutActionPlayer] = useState<Player | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [isRebuyHistoryOpen, setIsRebuyHistoryOpen] = useState(true);
   const [isAddPlayerDialogOpen, setIsAddPlayerDialogOpen] = useState(false);
   const [isLeaveConfirmationOpen, setIsLeaveConfirmationOpen] = useState(false);
@@ -219,6 +252,72 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
     }, 0);
   };
 
+  const activePlayers = game.players.filter((p) => !p.cashedOut);
+  const cashedOutPlayers = game.players.filter((p) => p.cashedOut);
+  const getTotalCashedOut = () => cashedOutPlayers.reduce((sum, p) => sum + (p.cashOut || 0), 0);
+  const getRebuyCount = (playerId: string) =>
+    game.rebuyHistory.filter((r) => r.playerId === playerId).length;
+
+  const openRebuyFor = (playerId: string) => {
+    setSelectedPlayerId(playerId);
+    setRebuyAmount(game.defaultRebuyAmount.toString());
+    setIsRebuyDialogOpen(true);
+  };
+
+  const openCashOutDialog = (player: Player) => {
+    const saved = player.cashOutChips;
+    setChipCounts(
+      saved
+        ? Object.fromEntries(CHIPS.map(({ value }) => [value, saved[value] ? saved[value].toString() : '']))
+        : chipsFromAmount(player.cashedOut ? player.cashOut : 0)
+    );
+    setCashOutPlayer(player);
+  };
+
+  const confirmCashOut = () => {
+    if (!cashOutPlayer) return;
+    const chips: Record<string, number> = {};
+    CHIPS.forEach(({ value }) => {
+      const count = parseInt(chipCounts[value], 10) || 0;
+      if (count > 0) chips[value] = count;
+    });
+
+    onUpdateGame({
+      ...game,
+      players: game.players.map((p) =>
+        p.id === cashOutPlayer.id
+          ? {
+              ...p,
+              cashOut: chipTotal(chipCounts),
+              cashOutChips: chips,
+              cashedOut: true,
+              cashedOutAt: p.cashedOutAt || new Date().toISOString(),
+            }
+          : p
+      ),
+    });
+    setCashOutPlayer(null);
+  };
+
+  const undoCashOut = (player: Player) => {
+    onUpdateGame({
+      ...game,
+      players: game.players.map((p) =>
+        p.id === player.id
+          ? { ...p, cashOut: 0, cashOutChips: undefined, cashedOut: false, cashedOutAt: undefined }
+          : p
+      ),
+    });
+    setCashedOutActionPlayer(null);
+  };
+
+  const handleSave = async () => {
+    setSaveStatus('saving');
+    const ok = await onSave();
+    setSaveStatus(ok ? 'saved' : 'error');
+    setTimeout(() => setSaveStatus('idle'), 2000);
+  };
+
   const resetAddPlayerForm = () => {
     setNewPlayerName('');
     setSelectedPastPlayerId('');
@@ -262,6 +361,23 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
           <div className="flex-1">
             <h1 className="text-lg font-medium">Game in Progress</h1>
           </div>
+          <button
+            onClick={handleSave}
+            disabled={saveStatus === 'saving'}
+            className={`btn-save ${saveStatus === 'saved' ? 'is-saved' : ''} ${saveStatus === 'error' ? 'is-error' : ''}`}
+            aria-label="Save game"
+          >
+            {saveStatus === 'saving' ? (
+              <Loader2 className="spin" />
+            ) : saveStatus === 'saved' ? (
+              <Check />
+            ) : (
+              <Save />
+            )}
+            <span>
+              {saveStatus === 'saving' ? 'Saving' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'error' ? 'Retry' : 'Save'}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -285,6 +401,12 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
                 </p>
               </div>
             </div>
+            {cashedOutPlayers.length > 0 && (
+              <div className="stakes-split">
+                <span>Cashed out: ${getTotalCashedOut()}</span>
+                <span>On table: ${getTotalBoardAmount() - getTotalCashedOut()}</span>
+              </div>
+            )}
           </Card>
 
           {/* Add New Player and Rebuy Buttons */}
@@ -432,7 +554,7 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
                         <SelectValue placeholder="Choose player" />
                       </SelectTrigger>
                       <SelectContent>
-                        {game.players.map((player) => (
+                        {activePlayers.map((player) => (
                           <SelectItem key={player.id} value={player.id}>
                             <div className="flex items-center gap-2">
                               <Avatar className="w-5 h-5">
@@ -471,84 +593,127 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
             </Dialog>
           </div>
 
-          {/* Players List - Collapsible */}
-          <Collapsible open={isPlayersListOpen} onOpenChange={setIsPlayersListOpen}>
+          {/* Active Players */}
+          <Collapsible open={isActiveListOpen} onOpenChange={setIsActiveListOpen}>
             <CollapsibleTrigger asChild>
-              <Card className="p-4 border border-border/50 rounded-xl hover:bg-muted/20 cursor-pointer transition-colors">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Users className="w-5 h-5 text-muted-foreground" />
-                    <div>
-                      <h3 className="text-sm font-medium">Players</h3>
-                      <p className="text-xs text-muted-foreground">
-                        {game.players.length} player{game.players.length !== 1 ? 's' : ''} • Total: ${getTotalBoardAmount()}
+              <Card className="section-header section-active">
+                <div className="section-icon"><Users /></div>
+                <div className="flex-1">
+                  <h3 className="text-sm font-medium">Active Players ({activePlayers.length})</h3>
+                  <p className="text-xs text-muted-foreground">
+                    On table: ${getTotalBoardAmount() - getTotalCashedOut()}
+                  </p>
+                </div>
+                {isActiveListOpen ? (
+                  <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                )}
+              </Card>
+            </CollapsibleTrigger>
+
+            <CollapsibleContent>
+              <div className="player-grid">
+                {activePlayers.length === 0 && (
+                  <p className="text-xs text-muted-foreground">Everyone has cashed out.</p>
+                )}
+                {activePlayers.map((player) => {
+                  const rebuyCount = getRebuyCount(player.id);
+                  return (
+                    <Card key={player.id} className="player-tile">
+                      <div className="player-tile-head">
+                        <Avatar className="w-7 h-7">
+                          <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                            {getInitials(player.name)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="player-tile-name">{player.name}</span>
+                        {game.players.length > 2 && player.id !== game.hostId && (
+                          <button
+                            onClick={() => removePlayer(player)}
+                            className="player-tile-remove"
+                            aria-label={`Remove ${player.name}`}
+                          >
+                            <Trash2 />
+                          </button>
+                        )}
+                      </div>
+                      <p className="player-tile-meta">
+                        ${getTotalInvested(player)} in
+                        {rebuyCount > 0 && (
+                          <span className="player-tile-reload"> · {rebuyCount} rebuy{rebuyCount !== 1 ? 's' : ''}</span>
+                        )}
+                        {player.id === game.hostId && ' · Host'}
+                        {player.id === game.coHostId && ' · Co-host'}
                       </p>
-                    </div>
+                      <div className="player-tile-actions">
+                        <button className="tile-btn tile-btn-rebuy" onClick={() => openRebuyFor(player.id)}>
+                          + Rebuy
+                        </button>
+                        <button className="tile-btn tile-btn-cashout" onClick={() => openCashOutDialog(player)}>
+                          Cash Out
+                        </button>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+
+          {/* Cashed Out Players */}
+          {cashedOutPlayers.length > 0 && (
+            <Collapsible open={isCashedOutListOpen} onOpenChange={setIsCashedOutListOpen}>
+              <CollapsibleTrigger asChild>
+                <Card className="section-header section-cashed">
+                  <div className="section-icon"><CheckCheck /></div>
+                  <div className="flex-1">
+                    <h3 className="text-sm font-medium">Cashed Out ({cashedOutPlayers.length})</h3>
+                    <p className="text-xs text-muted-foreground">Total: ${getTotalCashedOut()}</p>
                   </div>
-                  {isPlayersListOpen ? (
+                  {isCashedOutListOpen ? (
                     <ChevronDown className="w-4 h-4 text-muted-foreground" />
                   ) : (
                     <ChevronRight className="w-4 h-4 text-muted-foreground" />
                   )}
+                </Card>
+              </CollapsibleTrigger>
+
+              <CollapsibleContent>
+                <div className="player-grid">
+                  {cashedOutPlayers.map((player) => {
+                    const net = (player.cashOut || 0) - getTotalInvested(player);
+                    return (
+                      <Card
+                        key={player.id}
+                        className="player-tile player-tile-cashed"
+                        onClick={() => setCashedOutActionPlayer(player)}
+                      >
+                        <div className="player-tile-head">
+                          <Avatar className="w-7 h-7">
+                            <AvatarFallback className="bg-primary/10 text-primary text-xs">
+                              {getInitials(player.name)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <span className="player-tile-name">{player.name}</span>
+                        </div>
+                        <p className="player-tile-meta">
+                          ${getTotalInvested(player)} in · ${player.cashOut} out
+                        </p>
+                        <div className="player-tile-pnl">
+                          <span className="text-xs text-muted-foreground">P&amp;L</span>
+                          <span className={net > 0 ? 'pnl-pos' : net < 0 ? 'pnl-neg' : 'pnl-zero'}>
+                            {net > 0 ? '+' : net < 0 ? '-' : ''}${Math.abs(net)}
+                          </span>
+                        </div>
+                        <p className="player-tile-hint">Tap to edit or undo</p>
+                      </Card>
+                    );
+                  })}
                 </div>
-              </Card>
-            </CollapsibleTrigger>
-            
-            <CollapsibleContent>
-              <div className="space-y-3 mt-3">
-                {game.players.map((player) => (
-                  <Card key={player.id} className="p-4 border border-border/50 rounded-xl">
-                    <div className="flex items-center gap-3">
-                      <Avatar className="w-10 h-10">
-                        <AvatarFallback className="bg-primary/10 text-primary text-sm">
-                          {getInitials(player.name)}
-                        </AvatarFallback>
-                      </Avatar>
-                      
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-medium">{player.name}</h3>
-                          {player.id === game.hostId && (
-                            <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full dark:bg-green-900/30 dark:text-green-300">
-                              Host
-                            </span>
-                          )}
-                          {player.id === game.coHostId && (
-                            <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full dark:bg-green-900/30 dark:text-green-300">
-                              Co-host
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-1 mt-1">
-                          <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                            <span>Buy-in: ${player.buyIn}</span>
-                            <span>Rebuys: ${player.rebuys}</span>
-                          </div>
-                          <div className="text-sm font-medium text-foreground">
-                            Total: ${getTotalInvested(player)}
-                          </div>
-                        </div>
-                      </div>
-                      
-                      {game.players.length > 2 && player.id !== game.hostId && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removePlayer(player);
-                          }}
-                          className="p-2 h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      )}
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
 
           {/* Rebuy History - Collapsible */}
           {game.rebuyHistory.length > 0 && (
@@ -657,6 +822,89 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
               Save & Leave
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Chip Count Cash Out Dialog */}
+      <Dialog open={!!cashOutPlayer} onOpenChange={(open) => !open && setCashOutPlayer(null)}>
+        <DialogContent className="max-w-sm rounded-xl" aria-describedby="chip-cashout-description">
+          <DialogHeader>
+            <DialogTitle>Cash Out — {cashOutPlayer?.name}</DialogTitle>
+            <p id="chip-cashout-description" className="text-sm text-muted-foreground">
+              Enter chip counts and confirm the total.
+            </p>
+          </DialogHeader>
+          <div className="chip-grid">
+            {CHIPS.map(({ value, className }) => (
+              <label key={value} className={`chip-row ${className}`}>
+                <span className="chip-value">{value}</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  placeholder="0"
+                  value={chipCounts[value] ?? ''}
+                  onChange={(e) => setChipCounts((prev) => ({ ...prev, [value]: e.target.value }))}
+                  className="chip-input"
+                  aria-label={`${value} chips`}
+                />
+              </label>
+            ))}
+          </div>
+          {cashOutPlayer && (
+            <div className="chip-summary">
+              <p className="chip-total">
+                Cash-out total: <span>${chipTotal(chipCounts)}</span>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Bought in ${getTotalInvested(cashOutPlayer)} · P&amp;L{' '}
+                {chipTotal(chipCounts) - getTotalInvested(cashOutPlayer) >= 0 ? '+' : '-'}$
+                {Math.abs(chipTotal(chipCounts) - getTotalInvested(cashOutPlayer))}
+              </p>
+            </div>
+          )}
+          <Button onClick={confirmCashOut} className="w-full h-12 rounded-xl">
+            Confirm Cash Out
+          </Button>
+          <Button variant="ghost" onClick={() => setCashOutPlayer(null)} className="w-full rounded-xl">
+            Cancel
+          </Button>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cashed Out Player Actions */}
+      <Dialog
+        open={!!cashedOutActionPlayer}
+        onOpenChange={(open) => !open && setCashedOutActionPlayer(null)}
+      >
+        <DialogContent className="max-w-sm rounded-xl" aria-describedby="cashed-out-actions-description">
+          <DialogHeader>
+            <DialogTitle>{cashedOutActionPlayer?.name}</DialogTitle>
+            <p id="cashed-out-actions-description" className="text-sm text-muted-foreground">
+              Cashed out ${cashedOutActionPlayer?.cashOut ?? 0}
+            </p>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Button
+              onClick={() => {
+                const player = cashedOutActionPlayer;
+                setCashedOutActionPlayer(null);
+                if (player) openCashOutDialog(player);
+              }}
+              className="w-full rounded-xl"
+            >
+              <Pencil className="w-4 h-4 mr-2" />
+              Edit Cash-out
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => cashedOutActionPlayer && undoCashOut(cashedOutActionPlayer)}
+              className="w-full rounded-xl"
+            >
+              <Undo2 className="w-4 h-4 mr-2" />
+              Return to Game
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
