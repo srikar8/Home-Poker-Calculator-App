@@ -44,6 +44,9 @@ export interface Player {
   buyIn: number;
   rebuys: number;
   cashOut: number;
+  cashedOut?: boolean;
+  cashOutChips?: Record<string, number>;
+  cashedOutAt?: string;
 }
 
 export interface RebuyTransaction {
@@ -317,6 +320,29 @@ export default function App() {
     }
   };
 
+  const saveCurrentGame = async (): Promise<boolean> => {
+    const game = currentGames[0];
+    if (!game) return false;
+
+    persistGameExtrasFromGame(game);
+    savePersistedAppState({
+      currentScreen,
+      currentGames,
+      pastGames,
+      selectedPastGameId: selectedPastGame?.id ?? null,
+    });
+
+    if (user && isSupabaseConfigured) {
+      try {
+        await saveGame(game, user.id);
+      } catch (error) {
+        console.error('Error saving game:', error);
+        return false;
+      }
+    }
+    return true;
+  };
+
   const saveGameToHome = async () => {
     if (currentGames[0] && user && isSupabaseConfigured) {
       try {
@@ -470,6 +496,7 @@ export default function App() {
               onUpdateGame={updateGame}
               onEndGame={() => navigateToScreen('cashOut')}
               onSaveAndLeave={saveGameToHome}
+              onSave={saveCurrentGame}
             />
           )}
 
