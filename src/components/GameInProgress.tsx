@@ -3,7 +3,7 @@ import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Avatar, AvatarFallback } from './ui/avatar';
 import { Input } from './ui/input';
-import { ArrowLeft, Plus, DollarSign, Clock, User, ChevronDown, ChevronRight, Users, Trash2, Save, Check, Loader2, CheckCheck, Pencil, Undo2 } from 'lucide-react';
+import { ArrowLeft, Plus, DollarSign, Clock, User, ChevronDown, ChevronRight, Users, Trash2, Save, Check, Loader2, CheckCheck, Pencil, Undo2, AlertTriangle } from 'lucide-react';
 import { Game, Player, RebuyTransaction } from '../App';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import {
@@ -107,7 +107,7 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
   const [chipCounts, setChipCounts] = useState<Record<string, string>>({});
   const [cashedOutActionPlayer, setCashedOutActionPlayer] = useState<Player | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const [isRebuyHistoryOpen, setIsRebuyHistoryOpen] = useState(true);
+  const [isRebuyHistoryOpen, setIsRebuyHistoryOpen] = useState(false);
   const [isAddPlayerDialogOpen, setIsAddPlayerDialogOpen] = useState(false);
   const [isLeaveConfirmationOpen, setIsLeaveConfirmationOpen] = useState(false);
   const [isRemovePlayerDialogOpen, setIsRemovePlayerDialogOpen] = useState(false);
@@ -257,6 +257,10 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
   const getTotalCashedOut = () => cashedOutPlayers.reduce((sum, p) => sum + (p.cashOut || 0), 0);
   const getRebuyCount = (playerId: string) =>
     game.rebuyHistory.filter((r) => r.playerId === playerId).length;
+  const totalBuyIns = getTotalBoardAmount();
+  const totalCashedOut = getTotalCashedOut();
+  const extraChips = totalCashedOut - totalBuyIns;
+  const formatChipAmt = (n: number) => Math.abs(n).toLocaleString();
 
   const openRebuyFor = (playerId: string) => {
     setSelectedPlayerId(playerId);
@@ -401,12 +405,6 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
                 </p>
               </div>
             </div>
-            {cashedOutPlayers.length > 0 && (
-              <div className="stakes-split">
-                <span>Cashed out: ${getTotalCashedOut()}</span>
-                <span>On table: ${getTotalBoardAmount() - getTotalCashedOut()}</span>
-              </div>
-            )}
           </Card>
 
           {/* Add New Player and Rebuy Buttons */}
@@ -593,6 +591,27 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
             </Dialog>
           </div>
 
+          {/* Chip totals */}
+          <div className="chips-summary-bar">
+            <div className="chips-summary-cell">
+              <span className="chips-summary-label">Buy-ins</span>
+              <span className="chips-summary-value">{formatChipAmt(totalBuyIns)}</span>
+            </div>
+            <div className="chips-summary-divider" />
+            <div className="chips-summary-cell">
+              <span className="chips-summary-label">Cashed out</span>
+              <span className="chips-summary-value">{formatChipAmt(totalCashedOut)}</span>
+            </div>
+            <div className="chips-summary-divider" />
+            <div className={`chips-summary-cell ${extraChips !== 0 ? 'has-extra' : ''}`}>
+              <span className="chips-summary-label">Extra chips</span>
+              <span className="chips-summary-value">
+                {extraChips !== 0 && <AlertTriangle className="chips-warn-icon" />}
+                {extraChips > 0 ? formatChipAmt(extraChips) : extraChips < 0 ? `−${formatChipAmt(extraChips)}` : '0'}
+              </span>
+            </div>
+          </div>
+
           {/* Active Players */}
           <Collapsible open={isActiveListOpen} onOpenChange={setIsActiveListOpen}>
             <CollapsibleTrigger asChild>
@@ -601,7 +620,7 @@ export function GameInProgress({ game, onBack, onUpdateGame, onEndGame, onSaveAn
                 <div className="flex-1">
                   <h3 className="text-sm font-medium">Active Players ({activePlayers.length})</h3>
                   <p className="text-xs text-muted-foreground">
-                    On table: ${getTotalBoardAmount() - getTotalCashedOut()}
+                    On table: ${Math.max(0, totalBuyIns - totalCashedOut)}
                   </p>
                 </div>
                 {isActiveListOpen ? (
