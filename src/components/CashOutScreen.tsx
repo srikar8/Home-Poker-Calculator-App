@@ -86,7 +86,7 @@ export function CashOutScreen({ game, onBack, onUpdateGame, onViewSummary }: Cas
       ...game,
       players: game.players.map(player => 
         player.id === playerId 
-          ? { ...player, cashOut: parseFloat(value) || 0 }
+          ? { ...player, cashOut: parseFloat(value) || 0, cashOutChips: undefined }
           : player
       )
     };

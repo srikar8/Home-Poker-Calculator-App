@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase } from './supabase'
 import type { Game, User } from '../App'
+import { applyPlayerCashOuts, getPlayerCashOuts } from './persistence'
 
 const requireSupabase = () => {
   if (!isSupabaseConfigured || !supabase) {
@@ -13,14 +14,17 @@ const mapGameFromDb = (game: any): Game => {
   return {
     id: game.id,
     date: game.date,
-    players: (game.players || []).map((player: any) => ({
-      id: player.id,
-      name: player.name,
-      avatar: player.avatar,
-      buyIn: player.buy_in,
-      rebuys: player.rebuys,
-      cashOut: player.cash_out
-    })),
+    players: applyPlayerCashOuts(
+      (game.players || []).map((player: any) => ({
+        id: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        buyIn: player.buy_in,
+        rebuys: player.rebuys,
+        cashOut: player.cash_out
+      })),
+      extra.playerCashOuts
+    ),
     buyInAmount: game.buy_in_amount,
     hostFee: game.host_fee,
     defaultRebuyAmount: game.default_rebuy_amount,
@@ -111,7 +115,8 @@ export const saveGame = async (game: Game, userId: string) => {
 
   const extraData = {
     preExistingTransactions: game.preExistingTransactions || [],
-    transactions: game.transactions || []
+    transactions: game.transactions || [],
+    playerCashOuts: getPlayerCashOuts(game.players || [])
   }
 
   // Prefer saving extras in games.extra_data (JSONB). Fall back if column missing.

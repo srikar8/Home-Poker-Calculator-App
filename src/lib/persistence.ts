@@ -1,4 +1,4 @@
-import type { Game, PreExistingTransaction, Screen, Transaction, User } from '../App';
+import type { Game, Player, PreExistingTransaction, Screen, Transaction, User } from '../App';
 
 const APP_STATE_KEY = 'pokerAppState';
 const LEGACY_CURRENT_GAME_KEY = 'currentGame';
@@ -23,9 +23,47 @@ export interface NewGameDraft {
   selectedCoHostId?: string;
 }
 
+export interface PlayerCashOutState {
+  cashedOut: boolean;
+  chips?: Record<string, number>;
+  at?: string;
+}
+
 export interface GameExtras {
   preExistingTransactions?: PreExistingTransaction[];
   transactions?: Transaction[];
+  playerCashOuts?: Record<string, PlayerCashOutState>;
+}
+
+export function getPlayerCashOuts(players: Player[]): Record<string, PlayerCashOutState> {
+  const result: Record<string, PlayerCashOutState> = {};
+  players.forEach((player) => {
+    if (player.cashedOut || player.cashOutChips) {
+      result[player.id] = {
+        cashedOut: !!player.cashedOut,
+        chips: player.cashOutChips,
+        at: player.cashedOutAt,
+      };
+    }
+  });
+  return result;
+}
+
+export function applyPlayerCashOuts(
+  players: Player[],
+  cashOuts: Record<string, PlayerCashOutState> | undefined
+): Player[] {
+  if (!cashOuts) return players;
+  return players.map((player) => {
+    const state = cashOuts[player.id];
+    if (!state) return player;
+    return {
+      ...player,
+      cashedOut: state.cashedOut,
+      cashOutChips: state.chips,
+      cashedOutAt: state.at,
+    };
+  });
 }
 
 const GAME_SCREENS: Screen[] = ['gameInProgress', 'cashOut', 'summary', 'settlement'];
@@ -168,6 +206,7 @@ export function saveGameExtras(gameId: string, extras: GameExtras) {
     all[gameId] = {
       preExistingTransactions: extras.preExistingTransactions,
       transactions: extras.transactions,
+      playerCashOuts: extras.playerCashOuts,
     };
     localStorage.setItem(GAME_EXTRAS_KEY, JSON.stringify(all));
   } catch (error) {
@@ -202,9 +241,17 @@ export function localDateString(date = new Date()): string {
 export function mergeGameWithLocalCache(remote: Game, localGames: Game[]): Game {
   const local = localGames.find((g) => g.id === remote.id);
   const extras = loadGameExtras(remote.id);
+  const remoteHasCashOuts = remote.players.some((p) => p.cashedOut !== undefined);
+  const players = remoteHasCashOuts
+    ? remote.players
+    : applyPlayerCashOuts(
+        remote.players,
+        local ? getPlayerCashOuts(local.players) : extras?.playerCashOuts
+      );
 
   return {
     ...remote,
+    players,
     transactions:
       remote.transactions ?? local?.transactions ?? extras?.transactions,
     preExistingTransactions:
@@ -216,13 +263,18 @@ export function mergeGameWithLocalCache(remote: Game, localGames: Game[]): Game 
 
 /** Persist settlement extras whenever a game is saved locally. */
 export function persistGameExtrasFromGame(game: Game) {
+  const playerCashOuts = getPlayerCashOuts(game.players || []);
+  const hasCashOuts = Object.keys(playerCashOuts).length > 0;
   if (
     (game.preExistingTransactions && game.preExistingTransactions.length > 0) ||
-    (game.transactions && game.transactions.length > 0)
+    (game.transactions && game.transactions.length > 0) ||
+    hasCashOuts ||
+    loadGameExtras(game.id)?.playerCashOuts
   ) {
     saveGameExtras(game.id, {
       preExistingTransactions: game.preExistingTransactions,
       transactions: game.transactions,
+      playerCashOuts: hasCashOuts ? playerCashOuts : undefined,
     });
   }
 }
